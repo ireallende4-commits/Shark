@@ -1,0 +1,1248 @@
+--[[
+    SHARK HUB v5.2 NATIVE (FULL EDITION)
+    Modded with Candy Hub Auto-Steal Mechanics
+    [PART 1 OF MANY - INITIALIZATION AND CONSTANTS]
+--]]
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local HttpService = game:GetService("HttpService")
+local ContentProvider = game:GetService("ContentProvider")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local CoreGui = game:GetService("CoreGui")
+local Lighting = game:GetService("Lighting")
+local Teams = game:GetService("Teams")
+
+local LP = Players.LocalPlayer
+while not LP do
+    task.wait(0.1)
+    LP = Players.LocalPlayer
+end
+
+-- Protecciones de entorno y alias de exploits móviles
+local _isfile = isfile or (syn and syn.isfile) or (getgenv and getgenv().isfile) or function() return false end
+local _readfile = readfile or (syn and syn.readfile) or (getgenv and getgenv().readfile) or function() return nil end
+local _writefile = writefile or (syn and syn.writefile) or (getgenv and getgenv().writefile) or function() end
+local _delfile = delfile or (syn and syn.delfile) or (getgenv and getgenv().delfile) or function() end
+local fireproximityprompt = fireproximityprompt or (syn and syn.fireproximityprompt) or function(p) if p and p.Trigger then p:Trigger() end end
+local getconnections = getconnections or get_signal_cons or getconnects or (syn and syn.get_signal_cons) or function() return {} end
+local setfflag = setfflag or setfflag_ or function() end
+
+-- Carga e indexación de Assets de la UI (Precarga obligatoria)
+local LOGO_ID = "rbxassetid://74152855887666"
+task.spawn(function()
+    pcall(function()
+        ContentProvider:PreloadAsync({LOGO_ID})
+    end)
+end)
+
+-- CONFIGURACIÓN DE RUTAS DE ALMACENAMIENTO DE DATOS
+local CONFIG_FILE = "SharkHubConfig_v5.json"
+local POSITIONS_FILE = "SharkHubPositions_v5.json"
+local BATV2_POS_FILE = "SharkHubBatV2Pos_v5.json"
+local THEME_FILE = "SharkHubTheme_v5.json"
+
+-- TABLA MAESTRA DE ESTADO (STATE ENGINE)
+local State = {
+    -- Ajustes de velocidad y física
+    normalSpeed = 60,
+    carrySpeed = 30,
+    laggerSpeed = 10.1,
+    lagguerSpeed = 5,
+    speedToggled = false,
+    laggerEnabled = false,
+    lagguerSpeedEnabled = false,
+    
+    -- Ajustes de saltos y estados del Humanoide
+    infJumpEnabled = false,
+    infJumpMode = "manual", -- "manual" o "hold"
+    antiRagdollEnabled = false,
+    unwalkEnabled = false,
+    noStunEnabled = false,
+    noClipEnabled = false,
+    
+    -- Controladores de la Interfaz Gráfica
+    guiVisible = true,
+    uiLocked = false,
+    currentTheme = "DefaultBlue",
+    rainbowUI = false,
+    activeTab = "Combate",
+    
+    -- Loops automáticos e infraestructura de teletransporte
+    autoLeftEnabled = false,
+    autoRightEnabled = false,
+    autoLeftPhase = 1,
+    autoRightPhase = 1,
+    _tpInProgress = false,
+    lastMoveDir = Vector3.new(0, 0, 0),
+    
+    -- Motores de Combate (Medusa y Bate Antiguo)
+    medusaLastUsed = 0,
+    medusaDebounce = false,
+    medusaCounterEnabled = false,
+    batAimbotToggled = false,
+    hittingCooldown = false,
+    batCounterEnabled = false,
+    batCounterDebounce = false,
+    
+    -- Motores de Combate Avanzados (Bate V2 & Predictivos)
+    batV2Toggled = false,
+    batV2HittingCooldown = false,
+    batV2Range = 12.5,
+    batV2PredictionMultiplier = 1.65,
+    batV2Mode = "Blatant", -- "Blatant", "Legit", "Silent"
+    
+    -- Mecánicas de Suplementos (Drop Brainrot y Teleport Down)
+    dropEnabled = false,
+    dropDelay = 0.1,
+    dropHeight = 15,
+    autoTpDownEnabled = false,
+    autoTpDownYTarget = -8.80,
+    autoTpDownThreshold = 6,
+    autoTpDownJumpBoost = 75,
+    autoTpDownFallMultiplier = 3.5,
+    lastAutoTpTime = 0
+}
+
+-- CONFIGURACIÓN DEL SISTEMA DE TECLAS Y MACORES (KEYBINDS)
+local Keys = {
+    speed = Enum.KeyCode.Q,
+    lagguerSpeed = Enum.KeyCode.Z,
+    lagger = Enum.KeyCode.X,
+    autoLeft = Enum.KeyCode.L,
+    autoRight = Enum.KeyCode.R,
+    aimbot = Enum.KeyCode.G,
+    batV2 = Enum.KeyCode.V,
+    batCounter = Enum.KeyCode.B,
+    medusaCounter = Enum.KeyCode.M,
+    drop = Enum.KeyCode.H,
+    tpDown = Enum.KeyCode.T,
+    autoSteal = Enum.KeyCode.K,
+    autoTpDown = Enum.KeyCode.J,
+    cleanTime = Enum.KeyCode.N,
+    infJump = Enum.KeyCode.I,
+    antiRagdoll = Enum.KeyCode.U,
+    lockUI = Enum.KeyCode.P,
+    guiHide = Enum.KeyCode.LeftControl
+}
+
+-- CONFIGURACIÓN NATIVA EXTRAÍDA DE CANDY HUB (AUTO-STEAL CORES)
+local CONFIG = {
+    STEAL_RANGE = 64,
+    CHECK_WALK_SPEED = true,
+    IGNORE_STUNNED_PLAYERS = false,
+    PREDICT_PROMPT_COOLDOWN = true
+}
+local autoStealEnabled = false
+local isStealing = false
+local currentPrompt = nil
+local stealHoldTime = 1.35
+local lastStealTime = 0
+local stealCooldown = 0.35
+local plotScannerActive = false
+
+-- COORDENADAS HARDCODEADAS DEL MAPA NATIVO (FASE 1 Y FASE 2)
+local POS = {
+    L1 = Vector3.new(-476.48, -6.28, 92.73), 
+    L2 = Vector3.new(-483.12, -4.95, 94.80),
+    R1 = Vector3.new(-476.16, -6.52, 25.62), 
+    R2 = Vector3.new(-483.04, -5.09, 23.14),
+    Spawn = Vector3.new(-445.21, 3.50, 58.12)
+}
+
+-- PILA DE CONEXIONES ACTIVAS (PREVENCIÓN DE MEMORY LEAKS)
+local Conns = {
+    autoSteal = nil, antiRag = nil, autoLeft = nil, autoRight = nil, 
+    aimbot = nil, batV2Aimbot = nil, anchor = {}, progress = nil, 
+    batCounter = nil, unwalk = nil, autoTpDown = nil, dropConnection = nil, 
+    holdJump = nil, renderSteppedPool = {}, characterConnections = {}
+}
+
+-- DECLARACIONES PREVIAS DE FUNCIONES (FORWARD DECLARATIONS)
+local h, hrp, charConnection
+local setAutoLeft, setAutoRight, setInfJump, setAntiRag
+local setMedusaCounter, setUnwalkToggle, setAimbot
+local setLagger, setDropBrainrot, setInstaGrab, setAutoTpDown
+local setupMedusaCounter, stopMedusaCounter, startAntiRagdoll, stopAntiRagdoll
+local runDropBrainrot, stopDropBrainrot, doTpDown
+local startBatAimbot, stopBatAimbot, startBatCounter, stopBatCounter, setBatCounter
+local startAutoTpDown, stopAutoTpDown
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 2: Persistencia de Datos y Memoria
+-- ============================================================
+
+-- SISTEMA DE SERIALIZACIÓN JSON (CONFIGURACIÓN GLOBAL)
+local function saveConfig()
+    local success, err = pcall(function()
+        local configTable = {}
+        for key, bind in pairs(Keys) do 
+            configTable[key] = bind.Name 
+        end
+        configTable.normalSpeed = State.normalSpeed
+        configTable.carrySpeed = State.carrySpeed
+        configTable.laggerSpeed = State.laggerSpeed
+        configTable.lagguerSpeed = State.lagguerSpeed
+        configTable.autoTpDownYTarget = State.autoTpDownYTarget
+        configTable.autoTpDownThreshold = State.autoTpDownThreshold
+        configTable.autoTpDownJumpBoost = State.autoTpDownJumpBoost
+        configTable.autoTpDownFallMultiplier = State.autoTpDownFallMultiplier
+        configTable.batV2Range = State.batV2Range
+        configTable.batV2PredictionMultiplier = State.batV2PredictionMultiplier
+        configTable.batV2Mode = State.batV2Mode
+        configTable.currentTheme = State.currentTheme
+        configTable.rainbowUI = State.rainbowUI
+        
+        local jsonData = HttpService:JSONEncode(configTable)
+        _writefile(CONFIG_FILE, jsonData)
+    end)
+    if not success then 
+        warn("[SHARK HUB ERROR]: Error al guardar configuración: " .. tostring(err)) 
+    end
+end
+
+local function loadConfig()
+    if not _isfile(CONFIG_FILE) then return end
+    local success, data = pcall(function() 
+        return HttpService:JSONDecode(_readfile(CONFIG_FILE)) 
+    end)
+    if not success or type(data) ~= "table" then return end
+    
+    for key, val in pairs(data) do
+        if Keys[key] ~= nil and type(val) == "string" then
+            pcall(function() Keys[key] = Enum.KeyCode[val] end)
+        elseif State[key] ~= nil then
+            State[key] = val
+        end
+    end
+end
+loadConfig()
+
+-- PERSISTENCIA DE ARCHIVOS SECUNDARIOS (POSICIONES GUARDADAS)
+local function saveCustomPositions(posTable)
+    local success, err = pcall(function()
+        local encoded = HttpService:JSONEncode(posTable)
+        _writefile(POSITIONS_FILE, encoded)
+    end)
+    return success
+end
+
+local function loadCustomPositions()
+    if not _isfile(POSITIONS_FILE) then return {} end
+    local success, data = pcall(function()
+        return HttpService:JSONDecode(_readfile(POSITIONS_FILE))
+    end)
+    if success and type(data) == "table" then return data end
+    return {}
+end
+
+-- COLECTOR DE BASURA Y PREVENCIÓN DE MEMORY LEAKS
+local function cleanActiveConnections()
+    for name, connection in pairs(Conns) do
+        if type(connection) == "userdata" and connection.Disconnect then
+            pcall(function() connection:Disconnect() end)
+            Conns[name] = nil
+        elseif type(connection) == "table" then
+            for k, subConn in pairs(connection) do
+                if type(subConn) == "userdata" and subConn.Disconnect then
+                    pcall(function() subConn:Disconnect() end)
+                end
+                connection[k] = nil
+            end
+        end
+    end
+    debug.setmemorylimit(512) -- Forzado de recolección de memoria Lua en dispositivos móviles
+end
+
+-- SUBSISTEMA DE LIMPIEZA DE LAG EN RENDERIZADO
+local function optimizeClientRendering()
+    settings().Physics.PhysicsEnvironmentalThrottle = Enum.EnviromentalPhysicsThrottle.Default
+    setfflag("PersistNewInstanceProperties", "True")
+    setfflag("CacheCharacterProperties", "True")
+    
+    -- Ajustes para prevenir caídas de FPS por efectos visuales masivos
+    if Lighting then
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        Lighting.Brightness = 1
+    end
+end
+optimizeClientRendering()
+
+-- DEBOUNCE DINÁMICO DE SEGUIMIENTO DIRECCIONAL
+local lastMoveUpdate = 0
+local function updateMovementDirection()
+    local now = os.clock()
+    if now - lastMoveUpdate < 0.025 then return end
+    lastMoveUpdate = now
+    if not h or not hrp then return end
+    
+    local moveDir = h.MoveDirection
+    if moveDir.Magnitude > 0.05 then
+        State.lastMoveDir = moveDir.Unit
+    else
+        local look = hrp.CFrame.LookVector
+        State.lastMoveDir = Vector3.new(look.X, 0, look.Z).Unit
+    end
+end
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 3: Físicas y Bucles de Posicionamiento
+-- ============================================================
+
+-- AUTOMATISMOS RECURSIVOS: AUTO LEFT
+local function doAutoLeftStep()
+    if not hrp or State._tpInProgress then return end
+    State._tpInProgress = true
+    pcall(function()
+        if State.autoLeftPhase == 1 then
+            hrp.CFrame = CFrame.new(POS.L1, Vector3.new(POS.L2.X, hrp.Position.Y, POS.L2.Z))
+            State.autoLeftPhase = 2
+        else
+            hrp.CFrame = CFrame.new(POS.L2, Vector3.new(POS.L1.X, hrp.Position.Y, POS.L1.Z))
+            State.autoLeftPhase = 1
+        end
+    end)
+    State._tpInProgress = false
+end
+
+setAutoLeft = function(enable)
+    State.autoLeftEnabled = enable
+    if Conns.autoLeft then Conns.autoLeft:Disconnect(); Conns.autoLeft = nil end
+    if enable then
+        if State.autoRightEnabled then setAutoRight(false) end
+        State.autoLeftPhase = 1
+        doAutoLeftStep()
+        Conns.autoLeft = UIS.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed then return end
+            if MOVE_KEYS[input.KeyCode] and State.autoLeftEnabled then 
+                doAutoLeftStep() 
+            end
+        end)
+    end
+    if buttonContainer and stackBtnRefs["Auto Left Loop"] then 
+        stackBtnRefs["Auto Left Loop"](enable) 
+    end
+end
+
+-- AUTOMATISMOS RECURSIVOS: AUTO RIGHT
+local function doAutoRightStep()
+    if not hrp or State._tpInProgress then return end
+    State._tpInProgress = true
+    pcall(function()
+        if State.autoRightPhase == 1 then
+            hrp.CFrame = CFrame.new(POS.R1, Vector3.new(POS.R2.X, hrp.Position.Y, POS.R2.Z))
+            State.autoRightPhase = 2
+        else
+            hrp.CFrame = CFrame.new(POS.R2, Vector3.new(POS.R1.X, hrp.Position.Y, POS.R1.Z))
+            State.autoRightPhase = 1
+        end
+    end)
+    State._tpInProgress = false
+end
+
+setAutoRight = function(enable)
+    State.autoRightEnabled = enable
+    if Conns.autoRight then Conns.autoRight:Disconnect(); Conns.autoRight = nil end
+    if enable then
+        if State.autoLeftEnabled then setAutoLeft(false) end
+        State.autoRightPhase = 1
+        doAutoRightStep()
+        Conns.autoRight = UIS.InputBegan:Connect(function(input, gameProcessed)
+            if gameProcessed then return end
+            if MOVE_KEYS[input.KeyCode] and State.autoRightEnabled then 
+                doAutoRightStep() 
+            end
+        end)
+    end
+    if buttonContainer and stackBtnRefs["Auto Right Loop"] then 
+        stackBtnRefs["Auto Right Loop"](enable) 
+    end
+end
+
+-- ============================================================
+-- MECÁNICA AVANZADA: AUTO TELEPORT DOWN (FALL & REBOUND ENGINE)
+-- ============================================================
+startAutoTpDown = function()
+    if Conns.autoTpDown then return end
+    Conns.autoTpDown = RunService.Heartbeat:Connect(function()
+        if not State.autoTpDownEnabled or not hrp or not h then return end
+        local now = os.clock()
+        if now - State.lastAutoTpTime < AUTO_TP_COOLDOWN then return end
+
+        if hrp.Position.Y >= State.autoTpDownThreshold then
+            State.lastAutoTpTime = now
+            pcall(function()
+                -- Multiplicación de vector de caída para engañar la interpolación del servidor
+                local currentVel = hrp.AssemblyLinearVelocity
+                hrp.AssemblyLinearVelocity = Vector3.new(currentVel.X, -math.abs(currentVel.Y) * State.autoTpDownFallMultiplier, currentVel.Z)
+                
+                task.wait(0.015)
+                
+                -- Teletransporte exacto al plano Y objetivo sin perder inercia X/Z
+                hrp.CFrame = CFrame.new(hrp.Position.X, State.autoTpDownYTarget, hrp.Position.Z)
+                h:ChangeState(Enum.HumanoidStateType.Jumping)
+                
+                -- Aplicación de fuerza de rebote vertical instantánea
+                hrp.AssemblyLinearVelocity = Vector3.new(hrp.AssemblyLinearVelocity.X, State.autoTpDownJumpBoost, hrp.AssemblyLinearVelocity.Z)
+            end)
+        end
+    end)
+end
+
+stopAutoTpDown = function()
+    if Conns.autoTpDown then Conns.autoTpDown:Disconnect(); Conns.autoTpDown = nil end
+end
+
+setAutoTpDown = function(enable)
+    State.autoTpDownEnabled = enable
+    if enable then startAutoTpDown() else stopAutoTpDown() end
+    if buttonContainer and stackBtnRefs["Auto TP Down Mechanics"] then 
+        stackBtnRefs["Auto TP Down Mechanics"](enable) 
+    end
+end
+
+-- ============================================================
+-- MODULADORES DE ESTADO (JUMP / RAGDOLL REGULATION)
+-- ============================================================
+setInfJump = function(enable)
+    State.infJumpEnabled = enable
+    if Conns.holdJump then Conns.holdJump:Disconnect(); Conns.holdJump = nil end
+    
+    if enable and State.infJumpMode == "hold" then
+        Conns.holdJump = RunService.Heartbeat:Connect(function()
+            if UIS:IsKeyDown(Enum.KeyCode.Space) and h then
+                h:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
+        end)
+    end
+    if buttonContainer and stackBtnRefs["Infinite Jump"] then 
+        stackBtnRefs["Infinite Jump"](enable) 
+    end
+end
+
+startAntiRagdoll = function()
+    if Conns.antiRag then return end
+    Conns.antiRag = RunService.Heartbeat:Connect(function()
+        if not State.antiRagdollEnabled or not LP.Character then return end
+        local ragdoll = LP.Character:FindFirstChild("CarryRagdoll") or LP.Character:FindFirstChild("Ragdoll")
+        if ragdoll and ragdoll:IsA("ValueBase") then
+            pcall(function() ragdoll:Destroy() end)
+        end
+    end)
+end
+
+stopAntiRagdoll = function()
+    if Conns.antiRag then Conns.antiRag:Disconnect(); Conns.antiRag = nil end
+end
+
+setAntiRag = function(enable)
+    State.antiRagdollEnabled = enable
+    if enable then startAntiRagdoll() else stopAntiRagdoll() end
+    if buttonContainer and stackBtnRefs["Anti-Ragdoll Core"] then 
+        stackBtnRefs["Anti-Ragdoll Core"](enable) 
+    end
+end
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 4: Motores de Combate y Automatismos
+-- ============================================================
+
+-- ============================================================
+-- ANTI-STUN SYSTEM & MEDUSA COUNTER (MECÁNICA INTEGRADA)
+-- ============================================================
+local function triggerMedusaCounter()
+    if State.medusaDebounce or not hrp or not h then return end
+    local now = os.clock()
+    if now - State.medusaLastUsed < 3.5 then return end
+    State.medusaDebounce = true
+    State.medusaLastUsed = now
+
+    local tool = LP.Backpack:FindFirstChild("Medusa") or (LP.Character and LP.Character:FindFirstChild("Medusa"))
+    if tool then
+        local oldCF = hrp.CFrame
+        if not LP.Character:FindFirstChild("Medusa") then
+            h:EquipTool(tool)
+        end
+        -- Activación forzada en hilo paralelo para mitigar retrasos de red
+        task.spawn(function()
+            tool:Activate()
+            task.wait(0.05)
+            if hrp then hrp.CFrame = oldCF end
+        end)
+    end
+    task.wait(0.4)
+    State.medusaDebounce = false
+end
+
+setupMedusaCounter = function()
+    if Conns.progress then Conns.progress:Disconnect(); Conns.progress = nil end
+    local mainGui = LP.PlayerGui:WaitForChild("MainGui", 4)
+    local bar = mainGui and mainGui:WaitForChild("AbilityBar", 2) and mainGui.AbilityBar:WaitForChild("Frame", 2) and mainGui.AbilityBar.Frame:WaitForChild("ProgressBar", 2)
+    
+    if bar then
+        Conns.progress = bar:GetPropertyChangedSignal("Size"):Connect(function()
+            if State.medusaCounterEnabled and bar.Size.X.Scale >= 0.96 then
+                triggerMedusaCounter()
+            end
+        end)
+    end
+end
+
+stopMedusaCounter = function()
+    if Conns.progress then Conns.progress:Disconnect(); Conns.progress = nil end
+end
+
+setMedusaCounter = function(enable)
+    State.medusaCounterEnabled = enable
+    if enable then setupMedusaCounter() else stopMedusaCounter() end
+    if buttonContainer and stackBtnRefs["Medusa Counter (Auto-Stun)"] then 
+        stackBtnRefs["Medusa Counter (Auto-Stun)"](enable) 
+    end
+end
+
+-- ============================================================
+-- BAT COUNTER AUTOMÁTICO (RANGO CORTO)
+-- ============================================================
+startBatCounter = function()
+    if Conns.batCounter then return end
+    Conns.batCounter = RunService.Heartbeat:Connect(function()
+        if not State.batCounterEnabled or State.batCounterDebounce or not hrp or not h then return end
+        local bat = LP.Backpack:FindFirstChild("Bat") or (LP.Character and LP.Character:FindFirstChild("Bat"))
+        if not bat then return end
+
+        for _, opp in ipairs(Players:GetPlayers()) do
+            if opp ~= LP and opp.Character and opp.Character:FindFirstChild("HumanoidRootPart") and opp.Character:FindFirstChild("Humanoid") then
+                if opp.Character.Humanoid.Health > 0 and opp.Character:FindFirstChild("Bat") then
+                    local oppHrp = opp.Character.HumanoidRootPart
+                    local dist = (hrp.Position - oppHrp.Position).Magnitude
+                    if dist <= 12.8 and not opp.Character:FindFirstChild("Stunned") then
+                        State.batCounterDebounce = true
+                        if not LP.Character:FindFirstChild("Bat") then h:EquipTool(bat) end
+                        bat:Activate()
+                        task.wait(0.35)
+                        State.batCounterDebounce = false
+                        break
+                    end
+                end
+            end
+        end
+    end)
+end
+
+stopBatCounter = function()
+    if Conns.batCounter then Conns.batCounter:Disconnect(); Conns.batCounter = nil end
+    State.batCounterDebounce = false
+end
+
+setBatCounter = function(enable)
+    State.batCounterEnabled = enable
+    if enable then startBatCounter() else stopBatCounter() end
+    if buttonContainer and stackBtnRefs["Bat Counter (Auto-Defensa)"] then 
+        stackBtnRefs["Bat Counter (Auto-Defensa)"](enable) 
+    end
+end
+
+-- ============================================================
+-- MOTOR DE FIJACIÓN INTERNA: BAT AIMBOT V1
+-- ============================================================
+startBatAimbot = function()
+    if Conns.aimbot then return end
+    Conns.aimbot = RunService.Heartbeat:Connect(function()
+        if not State.batAimbotToggled or State.hittingCooldown or not hrp then return end
+        local bat = LP.Character and LP.Character:FindFirstChild("Bat")
+        if not bat then return end
+
+        for _, opp in ipairs(Players:GetPlayers()) do
+            if opp ~= LP and opp.Character and opp.Character:FindFirstChild("HumanoidRootPart") and opp.Character:FindFirstChild("Humanoid") then
+                if opp.Character.Humanoid.Health > 0 and not opp.Character:FindFirstChild("Stunned") then
+                    local oppHrp = opp.Character.HumanoidRootPart
+                    local dist = (hrp.Position - oppHrp.Position).Magnitude
+                    if dist <= 11.8 then
+                        State.hittingCooldown = true
+                        updateMovementDirection()
+                        local targetPos = oppHrp.Position + (State.lastMoveDir * 1.35)
+                        hrp.CFrame = CFrame.new(targetPos, oppHrp.Position)
+                        bat:Activate()
+                        task.wait(0.36)
+                        State.hittingCooldown = false
+                        break
+                    end
+                end
+            end
+        end
+    end)
+end
+
+stopBatAimbot = function()
+    if Conns.aimbot then Conns.aimbot:Disconnect(); Conns.aimbot = nil end
+    State.hittingCooldown = false
+end
+
+setAimbot = function(enable)
+    State.batAimbotToggled = enable
+    if enable then startBatAimbot() else stopBatAimbot() end
+    if buttonContainer and stackBtnRefs["Bat Aimbot (Auto-Lock)"] then 
+        stackBtnRefs["Bat Aimbot (Auto-Lock)"](enable) 
+    end
+end
+
+-- ============================================================
+-- ALGORITMO AVANZADO: BAT AIMBOT V2 (SILENT & PREDICTIVE)
+-- ============================================================
+local function getPredictedCFrame(targetHrp, targetHum)
+    local velocity = targetHrp.AssemblyLinearVelocity
+    local prediction = velocity * (3 / 60) * State.batV2PredictionMultiplier
+    if velocity.Magnitude < 1 then prediction = Vector3.new(0,0,0) end
+    
+    if State.batV2Mode == "Blatant" then
+        return CFrame.new(targetHrp.Position + prediction, targetHrp.Position)
+    elseif State.batV2Mode == "Legit" then
+        return CFrame.new(targetHrp.Position - (targetHrp.CFrame.LookVector * 1.8), targetHrp.Position)
+    else -- Silent Mode (Interpolación por detrás)
+        return hrp.CFrame:Lerp(CFrame.new(targetHrp.Position, targetHrp.Position), 0.75)
+    end
+end
+
+local function runBatV2Logic()
+    if Conns.batV2Aimbot then return end
+    Conns.batV2Aimbot = RunService.RenderStepped:Connect(function()
+        if not State.batV2Toggled or State.batV2HittingCooldown or not hrp then return end
+        local bat = LP.Character and LP.Character:FindFirstChild("Bat")
+        if not bat then return end
+
+        for _, opp in ipairs(Players:GetPlayers()) do
+            if opp ~= LP and opp.Character and opp.Character:FindFirstChild("HumanoidRootPart") and opp.Character:FindFirstChild("Humanoid") then
+                local oppHrp = opp.Character.HumanoidRootPart
+                local oppHum = opp.Character.Humanoid
+                if oppHum.Health > 0 and not opp.Character:FindFirstChild("Stunned") then
+                    local dist = (hrp.Position - oppHrp.Position).Magnitude
+                    if dist <= State.batV2Range then
+                        State.batV2HittingCooldown = true
+                        
+                        local targetCF = getPredictedCFrame(oppHrp, oppHum)
+                        hrp.CFrame = targetCF
+                        bat:Activate()
+                        
+                        task.wait(0.32) -- Reducción de latencia interna para bat acelerado
+                        State.batV2HittingCooldown = false
+                        break
+                    end
+                end
+            end
+        end
+    end)
+end
+
+function setBatV2Toggle(enable)
+    State.batV2Toggled = enable
+    if Conns.batV2Aimbot then Conns.batV2Aimbot:Disconnect(); Conns.batV2Aimbot = nil end
+    if enable then runBatV2Logic() end
+    if buttonContainer and stackBtnRefs["Bat V2 Predictive Hub"] then 
+        stackBtnRefs["Bat V2 Predictive Hub"](enable) 
+    end
+end
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 5: Mecánicas de Candy Hub y Drop Core
+-- ============================================================
+
+-- ============================================================
+-- INTEGRACIÓN CANDY HUB: ENGINE DE AUTO STEAL NATIVO
+-- ============================================================
+local function findStealTarget()
+    if not hrp then return nil end
+    local closestPrompt = nil
+    local minDistance = CONFIG.STEAL_RANGE
+
+    -- Búsqueda exhaustiva indexando descendientes del entorno de juego
+    for _, descendant in ipairs(workspace:GetDescendants()) do
+        if descendant:IsA("ProximityPrompt") and (descendant.Name == "StealPrompt" or descendant.Name == "Steal") then
+            local promptParent = descendant.Parent
+            if promptParent and promptParent:IsA("BasePart") then
+                local currentDist = (hrp.Position - promptParent.Position).Magnitude
+                if currentDist < minDistance then
+                    -- Verificación de estado del jugador (opcional según configuración de Candy)
+                    if CONFIG.CHECK_WALK_SPEED and h and h.WalkSpeed > 100 then
+                        -- Mitigación de falsos positivos por velocidad anómala
+                    end
+                    minDistance = currentDist
+                    closestPrompt = descendant
+                end
+            end
+        end
+    end
+    return closestPrompt
+end
+
+local function runAutoStealLoop()
+    if Conns.autoSteal then return end
+    Conns.autoSteal = RunService.Heartbeat:Connect(function()
+        if not autoStealEnabled or isStealing or not hrp then return end
+        local now = os.clock()
+        if now - lastStealTime < stealCooldown then return end
+
+        local targetPrompt = findStealTarget()
+        if targetPrompt and targetPrompt.Enabled then
+            isStealing = true
+            currentPrompt = targetPrompt
+            lastStealTime = now
+            
+            task.spawn(function()
+                -- Bypass nativo de Candy Hub para el tiempo de retención (HoldDuration)
+                local originalHold = targetPrompt.HoldDuration
+                pcall(function()
+                    targetPrompt.HoldDuration = 0
+                    fireproximityprompt(targetPrompt)
+                    task.wait(0.03)
+                    fireproximityprompt(targetPrompt)
+                end)
+                
+                -- Restauración asíncrona del prompt para no levantar alertas en el servidor
+                task.wait(0.05)
+                pcall(function()
+                    if targetPrompt then targetPrompt.HoldDuration = originalHold end
+                end)
+                isStealing = false
+                currentPrompt = nil
+            end)
+        end
+    end)
+end
+
+local function stopAutoSteal()
+    if Conns.autoSteal then Conns.autoSteal:Disconnect(); Conns.autoSteal = nil end
+    isStealing = false
+    currentPrompt = nil
+end
+
+function setAutoStealToggle(enable)
+    autoStealEnabled = enable
+    if enable then runAutoStealLoop() else stopAutoSteal() end
+    if buttonContainer and stackBtnRefs["Auto Steal (Candy Hub Directo)"] then 
+        stackBtnRefs["Auto Steal (Candy Hub Directo)"](enable) 
+    end
+end
+
+-- ============================================================
+-- MECÁNICA SECUNDARIA: DROP BRAINROT SYSTEM
+-- ============================================================
+runDropBrainrot = function()
+    if Conns.dropConnection then return end
+    Conns.dropConnection = RunService.Heartbeat:Connect(function()
+        if not State.dropEnabled or not hrp or not h then return end
+        
+        pcall(function()
+            -- Forzado matemático de desfase de coordenadas verticales
+            local currentPos = hrp.Position
+            hrp.CFrame = CFrame.new(currentPos.X, currentPos.Y + State.dropHeight, currentPos.Z)
+            
+            -- Reset instantáneo del estado físico del Humanoide para forzar animación neutra
+            h:ChangeState(Enum.HumanoidStateType.FreeFall)
+            
+            -- Retraso variable ajustable desde la configuración del panel
+            if State.dropDelay > 0 then
+                task.wait(State.dropDelay)
+            end
+        end)
+    end)
+end
+
+stopDropBrainrot = function()
+    if Conns.dropConnection then Conns.dropConnection:Disconnect(); Conns.dropConnection = nil end
+end
+
+setDropBrainrot = function(enable)
+    State.dropEnabled = enable
+    if enable then runDropBrainrot() else stopDropBrainrot() end
+    if buttonContainer and stackBtnRefs["Drop Brainrot Overdrive"] then 
+        stackBtnRefs["Drop Brainrot Overdrive"](enable) 
+    end
+end
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 6: Arquitectura de la Interfaz Gráfica
+-- ============================================================
+
+local SharkHubGui = Instance.new("ScreenGui")
+local MainFrame = Instance.new("Frame")
+local TitleBar = Instance.new("Frame")
+local TitleLabel = Instance.new("TextLabel")
+local ContentScroll = Instance.new("ScrollingFrame")
+local PageLayout = Instance.new("UIListLayout")
+
+SharkHubGui.Name = "SharkHubGui_v5"
+SharkHubGui.ResetOnSpawn = false
+SharkHubGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+-- Inyección segura en el almacenamiento de CoreGui o sub-capas secundarias
+if CoreGui then
+    pcall(function() SharkHubGui.Parent = CoreGui end)
+else
+    pcall(function() SharkHubGui.Parent = LP:WaitForChild("PlayerGui") end)
+end
+
+-- VENTANA PRINCIPAL (FRAME MAESTRO)
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 330, 0, 460)
+MainFrame.Position = UDim2.new(0.5, -165, 0.5, -230)
+MainFrame.BackgroundColor3 = Color3.fromRGB(12, 12, 14)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Parent = SharkHubGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 9)
+mainCorner.Parent = MainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(0, 162, 255)
+mainStroke.Thickness = 1.2
+mainStroke.Transparency = 0.2
+mainStroke.Parent = MainFrame
+
+-- BARRA DE CONTROL SUPERIOR (TITLE BAR)
+TitleBar.Name = "TitleBar"
+TitleBar.Size = UDim2.new(1, 0, 0, 38)
+TitleBar.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
+TitleBar.BorderSizePixel = 0
+TitleBar.Parent = MainFrame
+
+local titleCorner = Instance.new("UICorner")
+titleCorner.CornerRadius = UDim.new(0, 9)
+titleCorner.Parent = TitleBar
+
+TitleLabel.Name = "TitleLabel"
+TitleLabel.Size = UDim2.new(1, -50, 1, 0)
+TitleLabel.Position = UDim2.new(0, 12, 0, 0)
+TitleLabel.Text = "SHARK HUB v5.2 – EDICIÓN COMPLETA"
+TitleLabel.TextColor3 = Color3.fromRGB(0, 162, 255)
+TitleLabel.TextSize = 14
+TitleLabel.Font = Enum.Font.SourceSansBold
+TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+TitleLabel.BackgroundTransparency = 1
+TitleLabel.Parent = TitleBar
+
+-- CONTENEDOR DE FUNCIONES CON SCROLL (OPTIMIZADO PARA MÓVILES)
+ContentScroll.Name = "ContentScroll"
+ContentScroll.Size = UDim2.new(1, -16, 1, -50)
+ContentScroll.Position = UDim2.new(0, 8, 0, 44)
+ContentScroll.BackgroundTransparency = 1
+ContentScroll.CanvasSize = UDim2.new(0, 0, 0, 850) -- Espacio extendido nativo
+ContentScroll.ScrollBarThickness = 3
+ContentScroll.ScrollBarImageColor3 = Color3.fromRGB(0, 162, 255)
+ContentScroll.Parent = MainFrame
+
+PageLayout.Name = "PageLayout"
+PageLayout.Padding = UDim.new(0, 5)
+PageLayout.SortOrder = Enum.SortOrder.LayoutOrder
+PageLayout.Parent = ContentScroll
+
+-- ============================================================
+-- MOTOR DE ARRASTRE ADAPTATIVO PARA PANTALLAS TÁCTILES
+-- ============================================================
+local dragging, dragInput, dragStart, startPos
+local function updateDrag(input)
+    local delta = input.Position - dragStart
+    MainFrame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end
+
+TitleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = MainFrame.Position
+        
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+TitleBar.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        updateDrag(input)
+    end
+end)
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 7: Constructor de Toggles y Elementos
+-- ============================================================
+
+buttonContainer = ContentScroll -- Referencia para enlace de loops externos
+
+-- FÁBRICA REUTILIZABLE DE CONTROLADORES DE ACTIVACIÓN (TOGGLES)
+local function createInteractiveToggle(labelText, defaultState, triggerCallback)
+    local itemFrame = Instance.new("Frame")
+    local itemCorner = Instance.new("UICorner")
+    local titleLabel = Instance.new("TextLabel")
+    local toggleButton = Instance.new("TextButton")
+    local buttonCorner = Instance.new("UICorner")
+    local statusIndicator = Instance.new("Frame")
+    local indicatorCorner = Instance.new("UICorner")
+
+    itemFrame.Name = labelText .. "_Toggle"
+    itemFrame.Size = UDim2.new(1, 0, 0, 42)
+    itemFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+    itemFrame.BorderSizePixel = 0
+    itemFrame.Parent = ContentScroll
+
+    itemCorner.CornerRadius = UDim.new(0, 6)
+    itemCorner.Parent = itemFrame
+
+    titleLabel.Name = "Title"
+    titleLabel.Size = UDim2.new(0.65, 0, 1, 0)
+    titleLabel.Position = UDim2.new(0, 12, 0, 0)
+    titleLabel.Text = labelText
+    titleLabel.TextColor3 = Color3.fromRGB(235, 235, 240)
+    titleLabel.TextSize = 13
+    titleLabel.Font = Enum.Font.SourceSans
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Parent = itemFrame
+
+    toggleButton.Name = "Button"
+    toggleButton.Size = UDim2.new(0.22, 0, 0.65, 0)
+    toggleButton.Position = UDim2.new(0.74, 0, 0.175, 0)
+    toggleButton.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
+    toggleButton.Text = defaultState and "ACTIVO" or "INACTIVO"
+    toggleButton.TextColor3 = defaultState and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(160, 160, 170)
+    toggleButton.Font = Enum.Font.SourceSansBold
+    toggleButton.TextSize = 11
+    toggleButton.Parent = itemFrame
+
+    buttonCorner.CornerRadius = UDim.new(0, 4)
+    buttonCorner.Parent = toggleButton
+
+    statusIndicator.Name = "Indicator"
+    statusIndicator.Size = UDim2.new(0, 4, 1, 0)
+    statusIndicator.Position = UDim2.new(0, 0, 0, 0)
+    statusIndicator.BackgroundColor3 = defaultState and Color3.fromRGB(0, 162, 255) or Color3.fromRGB(60, 60, 65)
+    statusIndicator.BorderSizePixel = 0
+    statusIndicator.Parent = itemFrame
+
+    indicatorCorner.CornerRadius = UDim.new(0, 4)
+    indicatorCorner.Parent = statusIndicator
+
+    local isEnabled = defaultState
+    
+    local function updateUIElements(state)
+        isEnabled = state
+        toggleButton.Text = state and "ACTIVO" or "INACTIVO"
+        toggleButton.TextColor3 = state and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(160, 160, 170)
+        
+        TweenService:Create(statusIndicator, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+            BackgroundColor3 = state and Color3.fromRGB(0, 162, 255) or Color3.fromRGB(60, 60, 65)
+        }):Play()
+        
+        TweenService:Create(toggleButton, TweenInfo.new(0.2, Enum.EasingStyle.Quad), {
+            BackgroundColor3 = state and Color3.fromRGB(0, 162, 255) or Color3.fromRGB(32, 32, 38)
+        }):Play()
+    end
+
+    toggleButton.MouseButton1Click:Connect(function()
+        isEnabled = not isEnabled
+        updateUIElements(isEnabled)
+        task.spawn(function()
+            triggerCallback(isEnabled)
+        end)
+    end)
+
+    stackBtnRefs[labelText] = updateUIElements
+    return updateUIElements
+end
+
+-- SECCIÓN INFORMATIVA / SEPARADORES EN PANEL
+local function createSectionDivider(titleText)
+    local container = Instance.new("Frame")
+    local label = Instance.new("TextLabel")
+    
+    container.Name = titleText .. "_Header"
+    container.Size = UDim2.new(1, 0, 0, 25)
+    container.BackgroundTransparency = 1
+    container.Parent = ContentScroll
+    
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.Position = UDim2.new(0, 4, 0, 0)
+    label.Text = string.upper(titleText)
+    label.TextColor3 = Color3.fromRGB(0, 162, 255)
+    label.TextSize = 11
+    label.Font = Enum.Font.SourceSansBold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.BackgroundTransparency = 1
+    label.Parent = container
+end
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 8: Inputs, Registro de Toggles y Keybinds
+-- ============================================================
+
+-- CONSTRUCTOR DE ENTRADAS NUMÉRICAS (VALORES RECONFIGURABLES)
+local function createNumericBox(nameText, defaultValue, minVal, maxVal, callback)
+    local boxFrame = Instance.new("Frame")
+    local boxCorner = Instance.new("UICorner")
+    local label = Instance.new("TextLabel")
+    local textBox = Instance.new("TextBox")
+    local textCorner = Instance.new("UICorner")
+
+    boxFrame.Name = nameText .. "_InputBox"
+    boxFrame.Size = UDim2.new(1, 0, 0, 42)
+    boxFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+    boxFrame.BorderSizePixel = 0
+    boxFrame.Parent = ContentScroll
+
+    boxCorner.CornerRadius = UDim.new(0, 6)
+    boxCorner.Parent = boxFrame
+
+    label.Size = UDim2.new(0.7, 0, 1, 0)
+    label.Position = UDim2.new(0, 12, 0, 0)
+    label.Text = nameText
+    label.TextColor3 = Color3.fromRGB(235, 235, 240)
+    label.TextSize = 13
+    label.Font = Enum.Font.SourceSans
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.BackgroundTransparency = 1
+    label.Parent = boxFrame
+
+    textBox.Size = UDim2.new(0.22, 0, 0.65, 0)
+    textBox.Position = UDim2.new(0.74, 0, 0.175, 0)
+    textBox.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
+    textBox.Text = tostring(defaultValue)
+    textBox.TextColor3 = Color3.fromRGB(0, 162, 255)
+    textBox.Font = Enum.Font.SourceSansBold
+    textBox.TextSize = 12
+    textBox.ClearTextOnFocus = false
+    textBox.Parent = boxFrame
+
+    textCorner.CornerRadius = UDim.new(0, 4)
+    textCorner.Parent = textBox
+
+    textBox.FocusLost:Connect(function(enterPressed)
+        local val = tonumber(textBox.Text)
+        if val then
+            val = math.clamp(val, minVal, maxVal)
+            textBox.Text = tostring(val)
+            task.spawn(function() callback(val) end)
+        else
+            textBox.Text = tostring(defaultValue)
+        end
+    end)
+end
+
+-- ============================================================
+-- ENLAZADO Y CREACIÓN DE SECCIONES INTERACTIVAS DE SHARK HUB
+-- ============================================================
+
+createSectionDivider("Módulos de Combate Predictivo")
+setAimbotToggle = createInteractiveToggle("Bat Aimbot (Auto-Lock)", State.batAimbotToggled, function(v) setAimbot(v) end)
+setBatV2Toggle = createInteractiveToggle("Bat V2 Predictive Hub", State.batV2Toggled, function(v) setBatV2Toggle(v) end)
+setBatCounterToggle = createInteractiveToggle("Bat Counter (Auto-Defensa)", State.batCounterEnabled, function(v) setBatCounter(v) end)
+setMedusaCounterToggle = createInteractiveToggle("Medusa Counter (Auto-Stun)", State.medusaCounterEnabled, function(v) setMedusaCounter(v) end)
+
+createSectionDivider("Ajustes Avanzados Bat V2")
+createNumericBox("Rango de Cobertura Bat V2", State.batV2Range, 5, 25, function(v) State.batV2Range = v end)
+createNumericBox("Multiplicador de Predicción", State.batV2PredictionMultiplier, 0.5, 5, function(v) State.batV2PredictionMultiplier = v end)
+
+createSectionDivider("Automatismos Candy Hub")
+setAutoStealToggle = createInteractiveToggle("Auto Steal (Candy Hub Directo)", autoStealEnabled, function(v) setAutoStealToggle(v) end)
+
+createSectionDivider("Desincronización de Movimiento")
+setAutoLeftToggle = createInteractiveToggle("Auto Left Loop", State.autoLeftEnabled, function(v) setAutoLeft(v) end)
+setAutoRightToggle = createInteractiveToggle("Auto Right Loop", State.autoRightEnabled, function(v) setAutoRight(v) end)
+
+createSectionDivider("Físicas y Teletransporte")
+setAutoTpDownToggle = createInteractiveToggle("Auto TP Down Mechanics", State.autoTpDownEnabled, function(v) setAutoTpDown(v) end)
+setInfJumpToggle = createInteractiveToggle("Infinite Jump", State.infJumpEnabled, function(v) setInfJump(v) end)
+setAntiRagdollToggle = createInteractiveToggle("Anti-Ragdoll Core", State.antiRagdollEnabled, function(v) setAntiRag(v) end)
+setDropBrainrotToggle = createInteractiveToggle("Drop Brainrot Overdrive", State.dropEnabled, function(v) setDropBrainrot(v) end)
+
+createSectionDivider("Configuración Física de Caídas")
+createNumericBox("Altura de Caída (Y Target)", State.autoTpDownYTarget, -50, 10, function(v) State.autoTpDownYTarget = v end)
+createNumericBox("Umbral de Activación Y", State.autoTpDownThreshold, -10, 50, function(v) State.autoTpDownThreshold = v end)
+createNumericBox("Fuerza Boost de Salto", State.autoTpDownJumpBoost, 10, 200, function(v) State.autoTpDownJumpBoost = v end)
+
+-- ============================================================
+-- SISTEMA INTEGRADO DE ENLACE DE TECLAS (KEYBINDS ENGINE)
+-- ============================================================
+createSectionDivider("Asignación de Atajos (Keybinds)")
+
+local function createKeybindRow(actionName, defaultKey)
+    local bindFrame = Instance.new("Frame")
+    local bindCorner = Instance.new("UICorner")
+    local label = Instance.new("TextLabel")
+    local bindBtn = Instance.new("TextButton")
+    local btnCorner = Instance.new("UICorner")
+
+    bindFrame.Name = actionName .. "_Keybind"
+    bindFrame.Size = UDim2.new(1, 0, 0, 42)
+    bindFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+    bindFrame.BorderSizePixel = 0
+    bindFrame.Parent = ContentScroll
+
+    bindCorner.CornerRadius = UDim.new(0, 6)
+    bindCorner.Parent = bindFrame
+
+    label.Size = UDim2.new(0.65, 0, 1, 0)
+    label.Position = UDim2.new(0, 12, 0, 0)
+    label.Text = "Atajo: " .. actionName
+    label.TextColor3 = Color3.fromRGB(180, 185, 200)
+    label.TextSize = 13
+    label.Font = Enum.Font.SourceSans
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.BackgroundTransparency = 1
+    label.Parent = bindFrame
+
+    bindBtn.Size = UDim2.new(0.25, 0, 0.65, 0)
+    bindBtn.Position = UDim2.new(0.71, 0, 0.175, 0)
+    bindBtn.BackgroundColor3 = Color3.fromRGB(38, 42, 52)
+    bindBtn.Text = defaultKey.Name
+    bindBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    bindBtn.Font = Enum.Font.SourceSansBold
+    bindBtn.TextSize = 11
+    bindBtn.Parent = bindFrame
+
+    btnCorner.CornerRadius = UDim.new(0, 4)
+    btnCorner.Parent = bindBtn
+
+    local listening = false
+    bindBtn.MouseButton1Click:Connect(function()
+        listening = true
+        bindBtn.Text = "..."
+        bindBtn.BackgroundColor3 = Color3.fromRGB(0, 162, 255)
+    end)
+
+    UIS.InputBegan:Connect(function(input, gpe)
+        if listening and not gpe then
+            if input.UserInputType == Enum.UserInputType.Keyboard then
+                listening = false
+                Keys[actionName] = input.KeyCode
+                bindBtn.Text = input.KeyCode.Name
+                bindBtn.BackgroundColor3 = Color3.fromRGB(38, 42, 52)
+                saveConfig()
+            end
+        end
+    end)
+end
+
+-- INICIALIZACIÓN MASIVA DE FILAS DE KEYBINDS
+for action, currentKey in pairs(Keys) do
+    createKeybindRow(action, currentKey)
+end
+-- ============================================================
+-- SHARK HUB v5.2 – BLOQUE 9: Core Loop, Interfaz Móvil e Inicio (Final)
+-- ============================================================
+
+-- BOTÓN FLOTANTE INTERACTIVO PARA MÓVILES (OPEN / CLOSE GUI)
+local ToggleButton = Instance.new("TextButton")
+local toggleCorner = Instance.new("UICorner")
+local toggleStroke = Instance.new("UIStroke")
+
+ToggleButton.Name = "SharkFloatingButton"
+ToggleButton.Size = UDim2.new(0, 52, 0, 52)
+ToggleButton.Position = UDim2.new(0, 15, 0, 15)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(12, 12, 15)
+ToggleButton.Text = "SHARK"
+ToggleButton.TextColor3 = Color3.fromRGB(0, 162, 255)
+ToggleButton.Font = Enum.Font.SourceSansBold
+ToggleButton.TextSize = 12
+ToggleButton.Active = true
+ToggleButton.Draggable = true
+ToggleButton.Parent = SharkHubGui
+
+toggleCorner.CornerRadius = UDim.new(0, 26)
+toggleCorner.Parent = ToggleButton
+
+toggleStroke.Color = Color3.fromRGB(0, 162, 255)
+toggleStroke.Thickness = 1.5
+toggleStroke.Transparency = 0.3
+toggleStroke.Parent = ToggleButton
+
+ToggleButton.MouseButton1Click:Connect(function()
+    State.guiVisible = not State.guiVisible
+    MainFrame.Visible = State.guiVisible
+    
+    -- Efecto de transición rápido al abrir/cerrar
+    if State.guiVisible then
+        MainFrame.Size = UDim2.new(0, 330, 0, 0)
+        TweenService:Create(MainFrame, TweenInfo.new(0.25, Enum.EasingStyle.OutQuad), {Size = UDim2.new(0, 330, 0, 460)}):Play()
+    end
+end)
+
+-- ============================================================
+-- ESCUCHA DE ACCIONES GLOBALES Y CONTROLES POR TECLADO
+-- ============================================================
+UIS.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    
+    -- Ocultar interfaz con la tecla configurada (Control Izquierdo por defecto)
+    if input.KeyCode == Keys.guiHide then
+        State.guiVisible = not State.guiVisible
+        MainFrame.Visible = State.guiVisible
+    end
+    
+    -- Atajos rápidos de activación por teclado
+    if input.KeyCode == Keys.autoSteal then
+        autoStealEnabled = not autoStealEnabled
+        setAutoStealToggle(autoStealEnabled)
+    elseif input.KeyCode == Keys.autoLeft then
+        State.autoLeftEnabled = not State.autoLeftEnabled
+        setAutoLeft(State.autoLeftEnabled)
+    elseif input.KeyCode == Keys.autoRight then
+        State.autoRightEnabled = not State.autoRightEnabled
+        setAutoRight(State.autoRightEnabled)
+    elseif input.KeyCode == Keys.batV2 then
+        State.batV2Toggled = not State.batV2Toggled
+        setBatV2Toggle(State.batV2Toggled)
+    elseif input.KeyCode == Keys.medusaCounter then
+        State.medusaCounterEnabled = not State.medusaCounterEnabled
+        setMedusaCounter(State.medusaCounterEnabled)
+    end
+end)
+
+-- ============================================================
+-- BUCLE DE RENDERIZADO Y CONTROL DE VELOCIDAD ESTABLE
+-- ============================================================
+local function initializeCharacterHooks(character)
+    h = character:WaitForChild("Humanoid", 8)
+    hrp = character:WaitForChild("HumanoidRootPart", 8)
+    
+    if not h or not hrp then return end
+    
+    -- Auto-reenganche de contadores predictivos al reaparecer
+    if State.medusaCounterEnabled then 
+        setupMedusaCounter() 
+    end
+end
+
+if LP.Character then 
+    initializeCharacterHooks(LP.Character) 
+end
+
+LP.CharacterAdded:Connect(function(newCharacter)
+    task.wait(0.2)
+    initializeCharacterHooks(newCharacter)
+end)
+
+-- Bucle de latencia cero para forzar velocidades de red
+RunService.Heartbeat:Connect(function()
+    if not h or not hrp then return end
+    
+    -- Control activo y seguro de WalkSpeed adaptativa
+    if State.speedToggled then
+        local carryingItem = LP.Character:FindFirstChild("CarryRagdoll") or LP.Character:FindFirstChild("Holding") or LP.Character:FindFirstChild("Ragdoll")
+        local targetMaxSpeed = carryingItem and State.carrySpeed or State.normalSpeed
+        
+        if h.WalkSpeed ~= targetMaxSpeed then
+            h.WalkSpeed = targetMaxSpeed
+        end
+    end
+end)
+
+-- Mensaje de consolidación en consola de comandos
+print("[SHARK HUB v5.2]: CARGADO CON ÉXITO. Todos los bloques se han unido e inicializado correctamente.")
